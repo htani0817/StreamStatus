@@ -1,0 +1,465 @@
+//! Twitch との通信。ログイン（Device Code Flow）、トークン更新、Helix API。
+//! 中身は Tauri 版と同じで、非同期の代わりに裏のスレッドで待つ形にした。
+//! トークンはこのモジュールの外（画面側）には出さない。
+
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::core::model::{Category, ChannelInfo, UserView, now_ms, now_secs};
+use crate::core::text;
+use crate::net::http::{self, Response};
+use crate::secrets;
+
+/// dev.twitch.tv で登録した Public クライアントの ID（秘密情報ではない）。
+/// ビルド時に環境変数 STREAMSTATUS_CLIENT_ID を渡すと、そちらを使う。
+/// 登録名は「StreamStatus Desktop」（「Twitch」を含む名前は登録できない）
+const BUILTIN_CLIENT_ID: &str = "y897buzjcx9v3p1k82re8zrfriw6jd";
+const SCOPES: &str = "channel:manage:broadcast";
+const ID_BASE: &str = "https://id.twitch.tv/oauth2";
+const HELIX: &str = "https://api.twitch.tv/helix";
+
+pub fn client_id() -> &'static str {
+    match option_env!("STREAMSTATUS_CLIENT_ID") {
+        Some(id) if !id.is_empty() => id,
+        _ => BUILTIN_CLIENT_ID,
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at: u64,
+    pub user: UserView,
+}
+
+/// 画面に出すエラー。code で画面側の扱いを分ける
+#[derive(Debug, Clone)]
+pub struct CmdError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl CmdError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+    fn not_signed_in() -> Self {
+        Self::new("not_signed_in", "Twitch にログインしてください")
+    }
+    fn expired() -> Self {
+        Self::new(
+            "auth_expired",
+            "ログインの期限が切れました。もう一度ログインしてください",
+        )
+    }
+    fn network() -> Self {
+        Self::new(
+            "network",
+            "Twitch に接続できませんでした。ネットワークを確かめてください",
+        )
+    }
+    /// ログインし直しが必要なエラーか
+    pub fn signs_out(&self) -> bool {
+        self.code == "auth_expired" || self.code == "not_signed_in"
+    }
+}
+
+pub type Res<T> = Result<T, CmdError>;
+
+#[derive(Deserialize, Clone)]
+pub struct DeviceStart {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub expires_in: u64,
+    #[serde(default = "default_interval")]
+    pub interval: u64,
+}
+
+fn default_interval() -> u64 {
+    5
+}
+
+#[derive(Deserialize)]
+pub struct TokenResp {
+    access_token: String,
+    refresh_token: String,
+    expires_in: u64,
+}
+
+#[derive(Deserialize, Default)]
+struct TwitchErr {
+    #[serde(default)]
+    message: String,
+}
+
+fn err_message(resp: &Response) -> String {
+    serde_json::from_slice::<TwitchErr>(&resp.body)
+        .unwrap_or_default()
+        .message
+}
+
+pub enum PollOutcome {
+    Pending,
+    SlowDown,
+    Done(TokenResp),
+    Failed(String),
+}
+
+pub struct Twitch {
+    session: Mutex<Option<Session>>,
+}
+
+fn post_form(url: &str, pairs: &[(&str, &str)]) -> Result<Response, ()> {
+    let body = http::form(pairs);
+    http::request(
+        "POST",
+        url,
+        &[],
+        Some(("application/x-www-form-urlencoded", &body)),
+    )
+}
+
+impl Twitch {
+    pub fn new(session: Option<Session>) -> Self {
+        Self {
+            session: Mutex::new(session),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Session>> {
+        self.session.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn user(&self) -> Option<UserView> {
+        self.lock().as_ref().map(|s| s.user.clone())
+    }
+
+    // ---- ログイン ----
+
+    pub fn device_start(&self) -> Res<DeviceStart> {
+        let resp = post_form(
+            &format!("{ID_BASE}/device"),
+            &[("client_id", client_id()), ("scopes", SCOPES)],
+        )
+        .map_err(|_| CmdError::network())?;
+        if !resp.ok() {
+            return Err(CmdError::new(
+                "twitch",
+                format!(
+                    "ログインを始められませんでした（{}: {}）",
+                    resp.status,
+                    err_message(&resp)
+                ),
+            ));
+        }
+        serde_json::from_slice(&resp.body).map_err(|_| unexpected())
+    }
+
+    pub fn device_poll(&self, device_code: &str) -> PollOutcome {
+        let resp = post_form(
+            &format!("{ID_BASE}/token"),
+            &[
+                ("client_id", client_id()),
+                ("scopes", SCOPES),
+                ("device_code", device_code),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ],
+        );
+        // 通信が一時的に切れても、期限までは待ち続ける
+        let Ok(resp) = resp else {
+            return PollOutcome::Pending;
+        };
+        if resp.ok() {
+            return match serde_json::from_slice::<TokenResp>(&resp.body) {
+                Ok(t) => PollOutcome::Done(t),
+                Err(_) => PollOutcome::Failed("Twitch から想定外の応答が返りました".into()),
+            };
+        }
+        let m = err_message(&resp);
+        match m.as_str() {
+            "authorization_pending" => PollOutcome::Pending,
+            "slow_down" => PollOutcome::SlowDown,
+            m if m.contains("denied") => {
+                PollOutcome::Failed("ログインが許可されませんでした".into())
+            }
+            m => PollOutcome::Failed(format!("ログインできませんでした（{m}）")),
+        }
+    }
+
+    pub fn complete_login(&self, tok: TokenResp) -> Res<UserView> {
+        let resp = http::request(
+            "GET",
+            &format!("{HELIX}/users"),
+            &[
+                ("Client-Id", client_id()),
+                ("Authorization", &format!("Bearer {}", tok.access_token)),
+            ],
+            None,
+        )
+        .map_err(|_| CmdError::network())?;
+        let body = check(resp)?.json().ok_or_else(unexpected)?;
+        let u = &body["data"][0];
+        let user = UserView {
+            id: str_of(u, "id"),
+            login: str_of(u, "login"),
+            display_name: str_of(u, "display_name"),
+            profile_image_url: str_of(u, "profile_image_url"),
+        };
+        if user.id.is_empty() {
+            return Err(unexpected());
+        }
+        let session = Session {
+            access_token: tok.access_token,
+            refresh_token: tok.refresh_token,
+            expires_at: now_secs() + tok.expires_in,
+            user: user.clone(),
+        };
+        secrets::save(&session).map_err(|m| CmdError::new("io", m))?;
+        *self.lock() = Some(session);
+        Ok(user)
+    }
+
+    pub fn logout(&self) {
+        let taken = self.lock().take();
+        secrets::clear();
+        if let Some(s) = taken {
+            let _ = post_form(
+                &format!("{ID_BASE}/revoke"),
+                &[
+                    ("client_id", client_id()),
+                    ("token", s.access_token.as_str()),
+                ],
+            );
+        }
+    }
+
+    // ---- トークン ----
+
+    /// refresh token は使い捨てなので、ロックを持ったまま更新する
+    fn refresh_locked(s: &mut Session) -> Res<()> {
+        let resp = post_form(
+            &format!("{ID_BASE}/token"),
+            &[
+                ("client_id", client_id()),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", s.refresh_token.as_str()),
+            ],
+        )
+        .map_err(|_| CmdError::network())?;
+        if resp.status == 400 || resp.status == 401 {
+            return Err(CmdError::expired());
+        }
+        if !resp.ok() {
+            return Err(CmdError::new(
+                "twitch",
+                format!("ログインを更新できませんでした（{}）", resp.status),
+            ));
+        }
+        let tok: TokenResp = serde_json::from_slice(&resp.body).map_err(|_| unexpected())?;
+        s.access_token = tok.access_token;
+        s.refresh_token = tok.refresh_token;
+        s.expires_at = now_secs() + tok.expires_in;
+        secrets::save(s).map_err(|m| CmdError::new("io", m))
+    }
+
+    /// 使えるアクセストークンと配信者 ID を返す。
+    /// `stale` に断られたトークンを渡すと、それがまだ使われていれば更新する
+    fn token(&self, stale: Option<&str>) -> Res<(String, String)> {
+        let mut guard = self.lock();
+        let s = guard.as_mut().ok_or_else(CmdError::not_signed_in)?;
+        let must = stale.is_some_and(|t| t == s.access_token) || s.expires_at <= now_secs() + 120;
+        if must && let Err(e) = Self::refresh_locked(s) {
+            if e.code == "auth_expired" {
+                *guard = None;
+                secrets::clear();
+            }
+            return Err(e);
+        }
+        Ok((s.access_token.clone(), s.user.id.clone()))
+    }
+
+    /// 起動時と1時間ごとに呼ぶ（Twitch の決まり）
+    pub fn validate(&self) -> Res<()> {
+        let (tok, _) = self.token(None)?;
+        let resp = http::request(
+            "GET",
+            &format!("{ID_BASE}/validate"),
+            &[("Authorization", &format!("OAuth {tok}"))],
+            None,
+        )
+        .map_err(|_| CmdError::network())?;
+        if resp.status == 401 {
+            self.token(Some(&tok))?;
+        }
+        Ok(())
+    }
+
+    // ---- Helix ----
+
+    fn helix(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Res<Response> {
+        let (tok, _) = self.token(None)?;
+        let resp = Self::send(method, path, query, body, &tok)?;
+        if resp.status == 401 {
+            let (tok2, _) = self.token(Some(&tok))?;
+            let retry = Self::send(method, path, query, body, &tok2)?;
+            return check(retry);
+        }
+        check(resp)
+    }
+
+    fn send(
+        method: &str,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        tok: &str,
+    ) -> Res<Response> {
+        let url = http::with_query(&format!("{HELIX}{path}"), query);
+        let auth = format!("Bearer {tok}");
+        let headers = [("Client-Id", client_id()), ("Authorization", auth.as_str())];
+        let json = body.map(|b| b.to_string().into_bytes());
+        http::request(
+            method,
+            &url,
+            &headers,
+            json.as_deref().map(|b| ("application/json", b)),
+        )
+        .map_err(|_| CmdError::network())
+    }
+
+    fn broadcaster_id(&self) -> Res<String> {
+        Ok(self.token(None)?.1)
+    }
+
+    pub fn channel(&self) -> Res<ChannelInfo> {
+        let id = self.broadcaster_id()?;
+        let resp = self.helix("GET", "/channels", &[("broadcaster_id", &id)], None)?;
+        let body = resp.json().ok_or_else(unexpected)?;
+        let c = &body["data"][0];
+        let game_id = str_of(c, "game_id");
+        let category = if game_id.is_empty() {
+            None
+        } else {
+            Some(Category {
+                box_art_url: self.box_art(&game_id).unwrap_or_default(),
+                id: game_id,
+                name: str_of(c, "game_name"),
+            })
+        };
+        let tags = c["tags"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|t| t.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ChannelInfo {
+            login: str_of(c, "broadcaster_login"),
+            name: str_of(c, "broadcaster_name"),
+            title: str_of(c, "title"),
+            category,
+            tags,
+            fetched_at: now_ms(),
+        })
+    }
+
+    fn box_art(&self, game_id: &str) -> Res<String> {
+        let resp = self.helix("GET", "/games", &[("id", game_id)], None)?;
+        let body = resp.json().ok_or_else(unexpected)?;
+        Ok(text::box_art_template(&str_of(
+            &body["data"][0],
+            "box_art_url",
+        )))
+    }
+
+    pub fn search_categories(&self, query: &str) -> Res<Vec<Category>> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let resp = self.helix(
+            "GET",
+            "/search/categories",
+            &[("query", q), ("first", "10")],
+            None,
+        )?;
+        let body = resp.json().ok_or_else(unexpected)?;
+        Ok(body["data"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|c| Category {
+                        id: str_of(c, "id"),
+                        name: str_of(c, "name"),
+                        box_art_url: text::box_art_template(&str_of(c, "box_art_url")),
+                    })
+                    .filter(|c| !c.id.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    pub fn modify(&self, title: &str, category: Option<&Category>, tags: &[String]) -> Res<()> {
+        let id = self.broadcaster_id()?;
+        let body = json!({
+            "title": title,
+            // 空文字でカテゴリを外す
+            "game_id": category.map(|c| c.id.as_str()).unwrap_or(""),
+            "tags": tags,
+        });
+        self.helix(
+            "PATCH",
+            "/channels",
+            &[("broadcaster_id", &id)],
+            Some(&body),
+        )?;
+        Ok(())
+    }
+}
+
+fn str_of(v: &Value, key: &str) -> String {
+    v[key].as_str().unwrap_or_default().to_string()
+}
+
+fn unexpected() -> CmdError {
+    CmdError::new("twitch", "Twitch から想定外の応答が返りました")
+}
+
+/// 失敗した応答を、画面に出せる言葉にする
+fn check(resp: Response) -> Res<Response> {
+    if resp.ok() {
+        return Ok(resp);
+    }
+    let msg = err_message(&resp);
+    Err(match resp.status {
+        401 => CmdError::expired(),
+        403 => CmdError::new("forbidden", "このチャンネルを変更する権限がありません"),
+        429 => CmdError::new(
+            "rate_limited",
+            "短い間に送りすぎました。少し待ってからもう一度試してください",
+        ),
+        400 => CmdError::new(
+            "twitch",
+            format!("Twitch に受け付けられませんでした（{msg}）"),
+        ),
+        s if s >= 500 => CmdError::new("twitch", format!("Twitch 側でエラーが起きました（{s}）")),
+        s => CmdError::new(
+            "twitch",
+            format!("Twitch でエラーが起きました（{s}: {msg}）"),
+        ),
+    })
+}
