@@ -1,10 +1,15 @@
 StreamStatus for Twitch で使っている第三者の部品
 
-このアプリは Tauri と Rust のクレート（tauri、tauri-plugin-*、serde、reqwest、keyring、tokio、uuid、urlencoding ほか）を使っています。
-それぞれのライセンス（主に MIT または Apache-2.0）は、各クレートの配布物に含まれています。
-一覧は src-tauri で `cargo tree` を実行すると確認できます。
+2.0.0 以降（rust/）は、Rust のクレート serde、serde_json、windows、windows-core、
+windows-numerics と、ビルド時だけ embed-resource を使っています。
+それぞれのライセンス（MIT または Apache-2.0）は、各クレートの配布物に含まれています。
+一覧は rust で `cargo tree` を実行すると確認できます。
+画面のアイコンは Windows に入っている Segoe Fluent Icons（Segoe MDL2 Assets）を使い、exe には含めていません。
 
-画面のアイコンは lucide-static 1.77.0 から一部を抜き出して ui/icons.svg に入れています。
+1.x（src-tauri/ と ui/）は Tauri と Rust のクレート（tauri、tauri-plugin-*、serde、reqwest、keyring、
+tokio、uuid、urlencoding ほか）を使っています。一覧は src-tauri で `cargo tree` を実行すると確認できます。
+
+1.x の画面のアイコンは lucide-static 1.77.0 から一部を抜き出して ui/icons.svg に入れています。
 そのライセンスは次のとおりです（arrow-up、arrow-down、check、download、external-link、
 log-in、log-out、plus、search、trash-2、upload、x は Feather 由来で MIT License も適用されます）。
 
