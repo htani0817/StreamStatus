@@ -41,6 +41,11 @@ pub fn copy_to_wide(dest: &mut [u16], s: &str) {
     dest[i] = 0;
 }
 
+/// リソースを番号で指す（MAKEINTRESOURCEW と同じ。番号をそのまま文字列のポインタの値にする）。
+pub fn int_resource(id: u16) -> PCWSTR {
+    PCWSTR(id as usize as *const u16)
+}
+
 pub fn cursor_pos() -> POINT {
     let mut p = POINT::default();
     // SAFETY: 受け取り先は手元の変数

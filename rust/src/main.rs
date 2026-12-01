@@ -65,8 +65,11 @@ fn already_running() -> bool {
         if mutex.is_ok() && GetLastError() != ERROR_ALREADY_EXISTS {
             return false;
         }
-        if let Ok(event) = OpenEventW(EVENT_MODIFY_STATE, false, w!("Local\\StreamStatus.Activate"))
-        {
+        if let Ok(event) = OpenEventW(
+            EVENT_MODIFY_STATE,
+            false,
+            w!("Local\\StreamStatus.Activate"),
+        ) {
             let _ = SetEvent(event);
             let _ = CloseHandle(event);
         }
@@ -98,23 +101,28 @@ fn listen_activate() {
 /// 見た目の確認用に、開いた状態を作る（通信はしない）。
 fn open_preview(app: &mut app::App, what: &str) {
     // いまの配信の見本（ログインしていれば）
-    if app.user.is_some() && app.channel.is_none() {
-        if let Some(p) = app.store.data.presets.first() {
-            app.channel = Some(ChannelInfo {
-                login: app.user.as_ref().map(|u| u.login.clone()).unwrap_or_default(),
-                name: app
-                    .user
-                    .as_ref()
-                    .map(|u| u.display_name.clone())
-                    .unwrap_or_default(),
-                title: core::text::fill_counter(p.title.trim(), p.count),
-                category: p.category.clone(),
-                tags: p.tags.clone(),
-                fetched_at: now_ms(),
-            });
-            app.fetched_label = "12:00".into();
-            app.channel_status = app::ChannelStatus::Ok;
-        }
+    if app.user.is_some()
+        && app.channel.is_none()
+        && let Some(p) = app.store.data.presets.first()
+    {
+        app.channel = Some(ChannelInfo {
+            login: app
+                .user
+                .as_ref()
+                .map(|u| u.login.clone())
+                .unwrap_or_default(),
+            name: app
+                .user
+                .as_ref()
+                .map(|u| u.display_name.clone())
+                .unwrap_or_default(),
+            title: core::text::fill_counter(p.title.trim(), p.count),
+            category: p.category.clone(),
+            tags: p.tags.clone(),
+            fetched_at: now_ms(),
+        });
+        app.fetched_label = "12:00".into();
+        app.channel_status = app::ChannelStatus::Ok;
     }
     match what {
         "editor" => app.open_editor(Some(0), false),

@@ -83,7 +83,10 @@ mod tests {
     #[test]
     fn 差し込みを置き換える() {
         let tags = vec!["日本語".to_string(), "FPS".to_string()];
-        let s = render("{name}: {title}\n{category} {tags}\n{url} 第{n}回 {unknown}", &vars(&tags));
+        let s = render(
+            "{name}: {title}\n{category} {tags}\n{url} 第{n}回 {unknown}",
+            &vars(&tags),
+        );
         assert_eq!(
             s,
             "配信者: ランクマッチ #12 {url}\nVALORANT #日本語 #FPS\nhttps://www.twitch.tv/example_streamer 第12回 {unknown}"

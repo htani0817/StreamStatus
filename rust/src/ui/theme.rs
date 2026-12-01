@@ -42,7 +42,6 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
 
 #[derive(Clone, Copy)]
 pub struct Theme {
-    pub dark: bool,
     pub bg: Color,
     pub deep: Color,
     pub card: Color,
@@ -68,7 +67,6 @@ impl Theme {
     pub fn new(dark: bool) -> Theme {
         if dark {
             Theme {
-                dark,
                 bg: rgb(0x141415),
                 deep: rgb(0x0f0f10),
                 card: rgb(0x19191b),
@@ -91,7 +89,6 @@ impl Theme {
             }
         } else {
             Theme {
-                dark,
                 bg: rgb(0xfafafa),
                 deep: rgb(0xf4f4f5),
                 card: rgb(0xffffff),

@@ -27,3 +27,27 @@ jobs:
 
       - name: ビルド
         run: cargo build --release --locked
+
+  # Rust 版（2.x、Win32 と Direct2D）。整形・テスト・ビルド（警告ゼロ）を確認する
+  build-rust:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -Dwarnings
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: 整形の確認
+        run: cargo fmt --check
+
+      - name: テスト
+        run: cargo test --locked
+
+      - name: ビルド
+        run: cargo build --release --locked

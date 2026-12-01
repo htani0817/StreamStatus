@@ -25,8 +25,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
     DWRITE_WORD_WRAPPING_EMERGENCY_BREAK, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory,
-    IDWriteFactory, IDWriteInlineObject, IDWriteTextFormat, IDWriteTextLayout,
-    IDWriteTextLayout1,
+    IDWriteFactory, IDWriteInlineObject, IDWriteTextFormat, IDWriteTextLayout, IDWriteTextLayout1,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::HDC;
@@ -70,10 +69,6 @@ impl Rect {
         )
     }
 
-    pub fn pad(&self, v: f32) -> Rect {
-        self.inset(v, v, v, v)
-    }
-
     pub fn offset(&self, dx: f32, dy: f32) -> Rect {
         Rect::new(self.x + dx, self.y + dy, self.w, self.h)
     }
@@ -97,7 +92,7 @@ impl Rect {
     }
 
     /// 拡大率を掛けて、物理ピクセルの RECT にする。
-    pub fn to_px(&self, scale: f32) -> RECT {
+    pub fn to_px(self, scale: f32) -> RECT {
         RECT {
             left: (self.x * scale).round() as i32,
             top: (self.y * scale).round() as i32,
@@ -152,12 +147,15 @@ pub enum Align {
     Right,
 }
 
+/// 文字の書式の使い回し（フォント・大きさ・太さ → 書式と「…」で切るための部品）。
+type FormatCache = HashMap<(Font, u32, u16), (IDWriteTextFormat, IDWriteInlineObject)>;
+
 struct Factories {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
     /// Segoe Fluent Icons（Windows 11）があるか。無ければ Segoe MDL2 Assets を使う。
     fluent: bool,
-    formats: RefCell<HashMap<(Font, u32, u16), (IDWriteTextFormat, IDWriteInlineObject)>>,
+    formats: RefCell<FormatCache>,
 }
 
 fn font_exists(dwrite: &IDWriteFactory, name: PCWSTR) -> bool {
@@ -302,7 +300,15 @@ fn para_layout(text: &str, p: &Para, width: f32) -> Option<IDWriteTextLayout> {
     } else {
         100_000.0
     };
-    let l = layout(text, p.style, width, max_h, Align::Left, true, p.max_lines > 0)?;
+    let l = layout(
+        text,
+        p.style,
+        width,
+        max_h,
+        Align::Left,
+        true,
+        p.max_lines > 0,
+    )?;
     // SAFETY: 作ったばかりの並び
     unsafe {
         if p.line > 0.0 {
@@ -359,7 +365,11 @@ pub fn measure(text: &str, style: TextStyle) -> f32 {
 /// 幅を決めて折り返したときの高さ。
 pub fn para_height(text: &str, p: &Para, width: f32) -> f32 {
     if text.is_empty() {
-        return if p.line > 0.0 { p.line } else { p.style.size * 1.4 };
+        return if p.line > 0.0 {
+            p.line
+        } else {
+            p.style.size * 1.4
+        };
     }
     para_layout(text, p, width)
         .map(|l| metrics(&l).height.ceil())
@@ -583,10 +593,9 @@ impl Canvas {
                 let mut buf = [DWRITE_HIT_TEST_METRICS::default(); 4];
                 let mut n = 0u32;
                 // SAFETY: 受け取り先は手元の配列
-                let ok = unsafe {
-                    l.HitTestTextRange(start, len, r.x, r.y, Some(&mut buf), &mut n)
-                }
-                .is_ok();
+                let ok =
+                    unsafe { l.HitTestTextRange(start, len, r.x, r.y, Some(&mut buf), &mut n) }
+                        .is_ok();
                 if !ok {
                     continue;
                 }
@@ -617,7 +626,7 @@ impl Canvas {
     /// 画像を枠いっぱいに描く（角を radius で丸める。円にするなら幅の半分）。
     pub fn image(&self, r: Rect, img: &Image, radius: f32) {
         let mut cache = self.images.borrow_mut();
-        if !cache.contains_key(&img.id) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(img.id) {
             let props = D2D1_BITMAP_PROPERTIES {
                 pixelFormat: D2D1_PIXEL_FORMAT {
                     format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -648,7 +657,7 @@ impl Canvas {
             let Ok(brush) = made else {
                 return;
             };
-            cache.insert(img.id, brush);
+            slot.insert(brush);
         }
         let Some(brush) = cache.get(&img.id) else {
             return;

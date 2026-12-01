@@ -1,14 +1,12 @@
 //! メインの画面（上の帯・いまの配信・プリセットの一覧・通知）。
 //! 寸法は Tauri 版の app.css に合わせる。スクロールは描く位置をずらして表す。
 
+use super::Hit;
 use super::gfx::{self, Canvas, Para, Rect, ts};
 use super::sheets;
 use super::surface::Ui;
 use super::theme::with_alpha;
-use super::widgets::{
-    self, BODY, BODY_MED, Btn, Kind, META, P, SMALL, glyph,
-};
-use super::Hit;
+use super::widgets::{self, BODY, BODY_MED, Btn, Kind, META, P, SMALL, glyph};
 use crate::app::{App, ChannelStatus};
 use crate::core::model::{ChannelInfo, Preset};
 use crate::core::text::{self, Part};
@@ -168,8 +166,18 @@ fn section_head(p: &P, x: f32, y: f32, title: &str, meta: &str, meta_right: Opti
     p.h2(Rect::new(x, y, tw, 32.0), title);
     if !meta.is_empty() {
         match meta_right {
-            Some(right) => p.text_right(Rect::new(x + tw + 8.0, y, right - x - tw - 8.0, 32.0), meta, META, p.t.text3),
-            None => p.text(Rect::new(x + tw + 8.0, y, 200.0, 32.0), meta, META, p.t.text3),
+            Some(right) => p.text_right(
+                Rect::new(x + tw + 8.0, y, right - x - tw - 8.0, 32.0),
+                meta,
+                META,
+                p.t.text3,
+            ),
+            None => p.text(
+                Rect::new(x + tw + 8.0, y, 200.0, 32.0),
+                meta,
+                META,
+                p.t.text3,
+            ),
         }
     }
 }
@@ -231,7 +239,11 @@ fn now(app: &App, p: &mut P, x: f32, y: f32, w: f32) -> f32 {
         Body::Skeleton => 96.0 + 16.0 + 20.0 + 8.0 + 20.0,
         Body::Failed(m) => gfx::para_height(m, &Para::new(SMALL, 20.0), iw) + 16.0 + 36.0,
         Body::Channel(ch) => {
-            let title = if ch.title.is_empty() { "（タイトルなし）" } else { &ch.title };
+            let title = if ch.title.is_empty() {
+                "（タイトルなし）"
+            } else {
+                &ch.title
+            };
             let tags = widgets::tags_height(&ch.tags, iw);
             96.0 + 16.0
                 + gfx::para_height(title, &title_para, iw)
@@ -276,8 +288,17 @@ fn now(app: &App, p: &mut P, x: f32, y: f32, w: f32) -> f32 {
             p.c.fill_round(Rect::new(ix, y, iw * 0.6, 20.0), 6.0, t.raised);
         }
         Body::Failed(m) => {
-            let m = if m.is_empty() { "読み込めませんでした" } else { m };
-            y += p.para(Rect::new(ix, y, iw, 200.0), m, &Para::new(SMALL, 20.0), t.danger);
+            let m = if m.is_empty() {
+                "読み込めませんでした"
+            } else {
+                m
+            };
+            y += p.para(
+                Rect::new(ix, y, iw, 200.0),
+                m,
+                &Para::new(SMALL, 20.0),
+                t.danger,
+            );
             y += 16.0;
             let b = Btn::new(Kind::Secondary).lead(glyph::REFRESH);
             p.button(
@@ -298,7 +319,13 @@ fn now(app: &App, p: &mut P, x: f32, y: f32, w: f32) -> f32 {
                 Some(img) => p.c.image(art, img, 6.0),
                 None => {
                     p.c.fill_round(art, 6.0, t.raised);
-                    p.c.text(art, "カテゴリなし", ts(11.0, 400), t.text3, gfx::Align::Center);
+                    p.c.text(
+                        art,
+                        "カテゴリなし",
+                        ts(11.0, 400),
+                        t.text3,
+                        gfx::Align::Center,
+                    );
                 }
             }
             let rx = ix + 88.0;
@@ -313,10 +340,23 @@ fn now(app: &App, p: &mut P, x: f32, y: f32, w: f32) -> f32 {
                 ..Para::new(ts(15.0, 500), 20.0)
             };
             let nh = p.para(Rect::new(rx, y + 4.0, rw, 40.0), name, &np, t.text);
-            let who = if ch.name.is_empty() { &ch.login } else { &ch.name };
-            p.text(Rect::new(rx, y + 4.0 + nh + 4.0, rw, 18.0), who, SMALL, t.text2);
+            let who = if ch.name.is_empty() {
+                &ch.login
+            } else {
+                &ch.name
+            };
+            p.text(
+                Rect::new(rx, y + 4.0 + nh + 4.0, rw, 18.0),
+                who,
+                SMALL,
+                t.text2,
+            );
             y += 96.0 + 16.0;
-            let title = if ch.title.is_empty() { "（タイトルなし）" } else { &ch.title };
+            let title = if ch.title.is_empty() {
+                "（タイトルなし）"
+            } else {
+                &ch.title
+            };
             y += p.para(Rect::new(ix, y, iw, 400.0), title, &title_para, t.text);
             if !ch.tags.is_empty() {
                 y += 12.0;
@@ -344,7 +384,13 @@ fn now(app: &App, p: &mut P, x: f32, y: f32, w: f32) -> f32 {
             y += 36.0 + 8.0;
             let half = (iw - 8.0) / 2.0;
             let b = Btn::new(Kind::Secondary);
-            p.button(Rect::new(ix, y, half, 36.0), "告知文をコピー", b, Hit::CopyNow, None);
+            p.button(
+                Rect::new(ix, y, half, 36.0),
+                "告知文をコピー",
+                b,
+                Hit::CopyNow,
+                None,
+            );
             p.button(
                 Rect::new(ix + half + 8.0, y, half, 36.0),
                 "X で投稿",
@@ -380,7 +426,11 @@ fn live_width() -> f32 {
 
 fn presets(app: &mut App, p: &mut P, x: f32, y: f32, w: f32) -> f32 {
     let n = app.store.data.presets.len();
-    let meta = if n > 0 { format!("{n} 件") } else { String::new() };
+    let meta = if n > 0 {
+        format!("{n} 件")
+    } else {
+        String::new()
+    };
     section_head(p, x, y, "プリセット", &meta, None);
     let b = Btn::new(Kind::Secondary).small().lead(glyph::ADD);
     let bw = b.width("プリセットを追加");
@@ -482,7 +532,11 @@ fn card(
         t.hair
     };
     p.card(r, border);
-    p.grip(Rect::new(r.x + 8.0, r.y + 16.0, 24.0, 32.0), Hit::Grip(i), s.dragging);
+    p.grip(
+        Rect::new(r.x + 8.0, r.y + 16.0, 24.0, 32.0),
+        Hit::Grip(i),
+        s.dragging,
+    );
 
     let bx = r.x + 40.0;
     let bw = r.w - 56.0;
@@ -548,12 +602,30 @@ fn card(
         .enabled(enabled)
         .busy(s.busy_set);
     let aw = b.width("適用");
-    p.button(Rect::new(r.x + 16.0, by, aw, 32.0), "適用", b, Hit::Apply(i), need_login);
+    p.button(
+        Rect::new(r.x + 16.0, by, aw, 32.0),
+        "適用",
+        b,
+        Hit::Apply(i),
+        need_login,
+    );
     let right = r.right() - 12.0;
     let more = Rect::new(right - 32.0, by, 32.0, 32.0);
     p.icon_button(more, glyph::MORE, Hit::More(i), "ほかの操作", true);
-    p.icon_button(more.offset(-40.0, 0.0), glyph::EDIT, Hit::EditPreset(i), "編集", true);
-    p.icon_button(more.offset(-80.0, 0.0), glyph::COPY, Hit::CopyPreset(i), "告知文をコピー", true);
+    p.icon_button(
+        more.offset(-40.0, 0.0),
+        glyph::EDIT,
+        Hit::EditPreset(i),
+        "編集",
+        true,
+    );
+    p.icon_button(
+        more.offset(-80.0, 0.0),
+        glyph::COPY,
+        Hit::CopyPreset(i),
+        "告知文をコピー",
+        true,
+    );
     if text::has_counter(&pr.title) {
         let next = pr.count.saturating_add(1).to_string();
         let b = Btn::new(Kind::Secondary)
@@ -599,7 +671,12 @@ fn empty(p: &mut P, x: f32, y: f32, w: f32) -> f32 {
         t.text,
     );
     yy += 22.0 + 8.0;
-    p.para(Rect::new(x + 32.0, yy, text_w, th + 4.0), msg, &para, t.text2);
+    p.para(
+        Rect::new(x + 32.0, yy, text_w, th + 4.0),
+        msg,
+        &para,
+        t.text2,
+    );
     yy += th + 16.0;
     let b = Btn::new(Kind::Primary);
     p.button(

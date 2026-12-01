@@ -373,7 +373,15 @@ fn editor(
     label(p, x, y, w, "タイトル", Some((filled_len, text::TITLE_MAX)));
     y += 28.0;
     let fr = Rect::new(x, y, w, 36.0);
-    input(p, pl, fr, Field::Title, &ed.title, "", opts(edit::SEND_ENTER, 200));
+    input(
+        p,
+        pl,
+        fr,
+        Field::Title,
+        &ed.title,
+        "",
+        opts(edit::SEND_ENTER, 200),
+    );
     y += 44.0;
     if counter {
         let lead = "反映されるタイトル: ";
@@ -549,7 +557,12 @@ fn editor(
     y += 16.0;
 
     if let Some(e) = &ed.error {
-        y += p.para(Rect::new(x, y, w, 200.0), e, &Para::new(SMALL, 20.0), t.danger);
+        y += p.para(
+            Rect::new(x, y, w, 200.0),
+            e,
+            &Para::new(SMALL, 20.0),
+            t.danger,
+        );
         y += 16.0;
     }
 
@@ -557,7 +570,13 @@ fn editor(
     y += 4.0;
     if ed.id.is_some() {
         let b = Btn::new(Kind::DangerQuiet);
-        p.button(Rect::new(x, y, b.width("削除"), 36.0), "削除", b, Hit::EdDelete, None);
+        p.button(
+            Rect::new(x, y, b.width("削除"), 36.0),
+            "削除",
+            b,
+            Hit::EdDelete,
+            None,
+        );
     }
     let save = if ed.id.is_some() { "保存" } else { "追加" };
     let bs = Btn::new(Kind::Primary);
@@ -626,14 +645,21 @@ fn tag_box(p: &mut P, pl: &mut Placer, r: Rect, ed: &Editor) -> f32 {
     } else {
         Some((0.0, row + 1, inner_w))
     };
-    let rows = input_at.map_or(row, |(_, r, _)| r).max(if ed.tags.is_empty() { 0 } else { row }) + 1;
+    let rows = input_at
+        .map_or(row, |(_, r, _)| r)
+        .max(if ed.tags.is_empty() { 0 } else { row })
+        + 1;
     let h = (8.0 + rows as f32 * 26.0 + (rows - 1) as f32 * 6.0).max(36.0);
     let br = Rect::new(r.x, r.y, r.w, h);
     let focused = pl.edits.is_focused(&Field::Tag);
     let hover = p.ui.is_hover(&Hit::EdField(Field::Tag));
     p.input_frame(br, focused, hover);
     p.region(br, Hit::EdField(Field::Tag), None);
-    let row_y = |row: usize| r.y + 4.0 + row as f32 * 32.0 + ((h - 8.0 - rows as f32 * 26.0 - (rows - 1) as f32 * 6.0) / 2.0).max(0.0);
+    let row_y = |row: usize| {
+        r.y + 4.0
+            + row as f32 * 32.0
+            + ((h - 8.0 - rows as f32 * 26.0 - (rows - 1) as f32 * 6.0) / 2.0).max(0.0)
+    };
     for (i, (tag, (cx, row, cw))) in ed.tags.iter().zip(rects).enumerate() {
         let cr = Rect::new(r.x + 8.0 + cx, row_y(row), cw, 26.0);
         p.c.fill_round(cr, R_TAG, t.raised2);
@@ -648,12 +674,21 @@ fn tag_box(p: &mut P, pl: &mut Placer, r: Rect, ed: &Editor) -> f32 {
         if p.ui.is_hover(&hit) {
             p.c.fill_round(xr, 4.0, t.raised);
         }
-        p.c.glyph(xr, glyph::CLOSE, 10.0, if p.ui.is_hover(&hit) { t.text } else { t.text3 });
+        p.c.glyph(
+            xr,
+            glyph::CLOSE,
+            10.0,
+            if p.ui.is_hover(&hit) { t.text } else { t.text3 },
+        );
         p.region(xr, hit, Some(&format!("{tag} を外す")));
     }
     match input_at {
         Some((ix, row, iw)) => {
-            let placeholder = if ed.tags.is_empty() { "タグを入力" } else { "" };
+            let placeholder = if ed.tags.is_empty() {
+                "タグを入力"
+            } else {
+                ""
+            };
             let er = Rect::new(r.x + 8.0 + ix + 4.0, row_y(row) + 3.0, iw - 8.0, 20.0);
             pl.place(
                 Field::Tag,
@@ -760,9 +795,25 @@ fn settings(
             let b = Btn::new(Kind::Secondary);
             let bw = b.width("ログアウト");
             let who_w = w - 48.0 - bw - 12.0;
-            p.text(Rect::new(x + 48.0, y, who_w, 18.0), &u.display_name, BODY_MED, t.text);
-            p.text(Rect::new(x + 48.0, y + 18.0, who_w, 18.0), &u.login, SMALL, t.text2);
-            p.button(Rect::new(x + w - bw, y, bw, 36.0), "ログアウト", b, Hit::SetLogout, None);
+            p.text(
+                Rect::new(x + 48.0, y, who_w, 18.0),
+                &u.display_name,
+                BODY_MED,
+                t.text,
+            );
+            p.text(
+                Rect::new(x + 48.0, y + 18.0, who_w, 18.0),
+                &u.login,
+                SMALL,
+                t.text2,
+            );
+            p.button(
+                Rect::new(x + w - bw, y, bw, 36.0),
+                "ログアウト",
+                b,
+                Hit::SetLogout,
+                None,
+            );
         }
         None => {
             let b = Btn::new(Kind::Primary);
@@ -788,7 +839,10 @@ fn settings(
     section(p, &mut y, false, "表示モード");
     let names = ["OS に合わせる", "ライト", "ダーク"];
     let style = ts(13.0, 500);
-    let widths: Vec<f32> = names.iter().map(|n| gfx::measure(n, style).ceil() + 28.0).collect();
+    let widths: Vec<f32> = names
+        .iter()
+        .map(|n| gfx::measure(n, style).ceil() + 28.0)
+        .collect();
     let seg = Rect::new(x, y, widths.iter().sum::<f32>() + 4.0, 34.0);
     p.c.fill_round(seg, 10.0, t.raised);
     let current = ["system", "light", "dark"]
@@ -867,8 +921,18 @@ fn settings(
         let hover = p.ui.is_hover(&hit);
         p.c.fill_round(cr, R_TAG, if hover { t.raised2 } else { t.raised });
         p.c.stroke_round(cr, R_TAG, t.hair, 1.0);
-        p.text(Rect::new(tx + 8.0, y, tw + 1.0, 26.0), token, mono(12.0), t.text2);
-        p.text(Rect::new(tx + 8.0 + tw + 6.0, y, nw + 1.0, 26.0), name, HINT, t.text3);
+        p.text(
+            Rect::new(tx + 8.0, y, tw + 1.0, 26.0),
+            token,
+            mono(12.0),
+            t.text2,
+        );
+        p.text(
+            Rect::new(tx + 8.0 + tw + 6.0, y, nw + 1.0, 26.0),
+            name,
+            HINT,
+            t.text3,
+        );
         p.region(cr, hit, Some(&format!("{name}を差し込む")));
         tx += cw + 6.0;
     }
@@ -880,8 +944,18 @@ fn settings(
     let br = Rect::new(x, y, w, 12.0 + 16.0 + 4.0 + ph + 12.0);
     p.c.fill_round(br, R_UI, t.deep);
     p.c.stroke_round(br, R_UI, t.hair, 1.0);
-    p.text(Rect::new(x + 12.0, y + 12.0, w - 24.0, 16.0), "いまの内容で作ると", META, t.text3);
-    p.para(Rect::new(x + 12.0, y + 32.0, w - 24.0, ph + 4.0), &preview, &pp, t.text);
+    p.text(
+        Rect::new(x + 12.0, y + 12.0, w - 24.0, 16.0),
+        "いまの内容で作ると",
+        META,
+        t.text3,
+    );
+    p.para(
+        Rect::new(x + 12.0, y + 32.0, w - 24.0, ph + 4.0),
+        &preview,
+        &pp,
+        t.text,
+    );
     y += br.h + 20.0;
 
     // バックアップ
@@ -943,13 +1017,19 @@ fn preview_text(template: &str, a: &AppView) -> String {
         match (a.channel, a.first) {
             (Some(ch), _) => (
                 ch.title.clone(),
-                ch.category.as_ref().map(|c| c.name.clone()).unwrap_or_default(),
+                ch.category
+                    .as_ref()
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default(),
                 &ch.tags,
                 None,
             ),
             (None, Some(p)) => (
                 text::fill_counter(&p.title, p.count),
-                p.category.as_ref().map(|c| c.name.clone()).unwrap_or_default(),
+                p.category
+                    .as_ref()
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default(),
                 &p.tags,
                 text::has_counter(&p.title).then_some(p.count),
             ),
@@ -993,7 +1073,12 @@ fn login(p: &mut P, r: Rect, top: f32, state: &Login) -> f32 {
     let lead = Para::new(BODY, 22.0);
     match state {
         Login::Idle | Login::Starting => {
-            y += p.para(Rect::new(x, y, w, 100.0), "コードを用意しています", &lead, t.text2);
+            y += p.para(
+                Rect::new(x, y, w, 100.0),
+                "コードを用意しています",
+                &lead,
+                t.text2,
+            );
         }
         Login::Waiting {
             user_code,
@@ -1023,7 +1108,13 @@ fn login(p: &mut P, r: Rect, top: f32, state: &Login) -> f32 {
                     t.hair_strong,
                 );
                 let mut buf = [0u8; 4];
-                p.c.text(kr, ch.encode_utf8(&mut buf), mono(20.0), t.text, Align::Center);
+                p.c.text(
+                    kr,
+                    ch.encode_utf8(&mut buf),
+                    mono(20.0),
+                    t.text,
+                    Align::Center,
+                );
                 kx += 36.0 + 6.0;
             }
             p.icon_button(
@@ -1080,11 +1171,22 @@ fn login(p: &mut P, r: Rect, top: f32, state: &Login) -> f32 {
             } else {
                 m
             };
-            y += p.para(Rect::new(x, y, w, 100.0), m, &Para::new(SMALL, 20.0), t.danger);
+            y += p.para(
+                Rect::new(x, y, w, 100.0),
+                m,
+                &Para::new(SMALL, 20.0),
+                t.danger,
+            );
             y += 16.0;
             let b = Btn::new(Kind::Primary);
             let bw = b.width("もう一度試す");
-            p.button(Rect::new(x, y, bw, 36.0), "もう一度試す", b, Hit::LoginRetry, None);
+            p.button(
+                Rect::new(x, y, bw, 36.0),
+                "もう一度試す",
+                b,
+                Hit::LoginRetry,
+                None,
+            );
             let q = Btn::new(Kind::Quiet);
             p.button(
                 Rect::new(x + bw + 8.0, y, q.width("閉じる"), 36.0),
@@ -1118,11 +1220,22 @@ pub fn paint_confirm(app: &mut App, p: &mut P, f: &Frame) {
             t.text,
         );
         y += 12.0;
-        y += p.para(Rect::new(x, y, w, 300.0), &c.text, &Para::new(BODY, 22.0), t.text2);
+        y += p.para(
+            Rect::new(x, y, w, 300.0),
+            &c.text,
+            &Para::new(BODY, 22.0),
+            t.text2,
+        );
         y += 12.0 + 12.0;
         let ok = Btn::new(Kind::Danger);
         let ow = ok.width(&c.ok).min(w);
-        p.button(Rect::new(x + w - ow, y, ow, 36.0), &c.ok, ok, Hit::ConfirmOk, None);
+        p.button(
+            Rect::new(x + w - ow, y, ow, 36.0),
+            &c.ok,
+            ok,
+            Hit::ConfirmOk,
+            None,
+        );
         let cancel = Btn::new(Kind::Secondary);
         let cw = cancel.width("キャンセル");
         p.button(

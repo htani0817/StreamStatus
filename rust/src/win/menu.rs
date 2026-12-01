@@ -2,10 +2,9 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MENU_ITEM_FLAGS, MF_CHECKED, MF_GRAYED,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, SetForegroundWindow, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN,
-    TRACK_POPUP_MENU_FLAGS, TrackPopupMenu, WM_NULL,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MF_CHECKED, MF_GRAYED, MF_SEPARATOR,
+    MF_STRING, PostMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN,
+    TPM_RIGHTBUTTON, TPM_TOPALIGN, TRACK_POPUP_MENU_FLAGS, TrackPopupMenu, WM_NULL,
 };
 use windows::core::HSTRING;
 
@@ -19,11 +18,6 @@ pub enum Item {
         checked: bool,
         enabled: bool,
         action: Option<Action>,
-    },
-    Submenu {
-        text: String,
-        enabled: bool,
-        items: Vec<Item>,
     },
     Separator,
 }
@@ -39,10 +33,6 @@ pub struct Menu {
 pub enum Align {
     /// 点の左上へ出す（通知領域）。
     BottomRight,
-    /// 点の右下へ出す（ボタンの下）。
-    TopLeft,
-    /// 点の右上へ出す（ボタンの上）。
-    BottomLeft,
     /// 点の左下へ出す（ボタンの下で右端をそろえる）。
     TopRight,
 }
@@ -62,7 +52,6 @@ impl Menu {
         self
     }
 
-
     /// チェックの有無と、押せるかどうかを両方決める項目。
     pub fn add_item(
         &mut self,
@@ -78,8 +67,6 @@ impl Menu {
             action: Some(Box::new(action)),
         });
     }
-
-
 
     pub fn separator(&mut self) {
         self.items.push(Item::Separator);
@@ -97,8 +84,6 @@ impl Menu {
                 | TPM_RETURNCMD
                 | match align {
                     Align::BottomRight => TPM_BOTTOMALIGN | TPM_RIGHTALIGN,
-                    Align::TopLeft => TPM_TOPALIGN | TPM_LEFTALIGN,
-                    Align::BottomLeft => TPM_BOTTOMALIGN | TPM_LEFTALIGN,
                     Align::TopRight => TPM_TOPALIGN | TPM_RIGHTALIGN,
                 };
             let command = TrackPopupMenu(
@@ -146,20 +131,6 @@ unsafe fn build(
                         flags |= MF_GRAYED;
                     }
                     AppendMenuW(menu, flags, actions.len(), &HSTRING::from(text))?;
-                }
-                Item::Submenu {
-                    text,
-                    enabled,
-                    items,
-                } => {
-                    let child = build(items, actions)?;
-                    let flags = MF_POPUP
-                        | if enabled {
-                            MENU_ITEM_FLAGS(0)
-                        } else {
-                            MF_GRAYED
-                        };
-                    AppendMenuW(menu, flags, child.0 as usize, &HSTRING::from(text))?;
                 }
                 Item::Separator => {
                     AppendMenuW(menu, MF_SEPARATOR, 0, None)?;

@@ -49,9 +49,6 @@ impl CmdError {
             message: message.into(),
         }
     }
-    pub fn validation(message: impl Into<String>) -> Self {
-        Self::new("validation", message)
-    }
     fn not_signed_in() -> Self {
         Self::new("not_signed_in", "Twitch にログインしてください")
     }
@@ -235,7 +232,10 @@ impl Twitch {
         if let Some(s) = taken {
             let _ = post_form(
                 &format!("{ID_BASE}/revoke"),
-                &[("client_id", client_id()), ("token", s.access_token.as_str())],
+                &[
+                    ("client_id", client_id()),
+                    ("token", s.access_token.as_str()),
+                ],
             );
         }
     }
@@ -421,7 +421,12 @@ impl Twitch {
             "game_id": category.map(|c| c.id.as_str()).unwrap_or(""),
             "tags": tags,
         });
-        self.helix("PATCH", "/channels", &[("broadcaster_id", &id)], Some(&body))?;
+        self.helix(
+            "PATCH",
+            "/channels",
+            &[("broadcaster_id", &id)],
+            Some(&body),
+        )?;
         Ok(())
     }
 }
@@ -447,8 +452,14 @@ fn check(resp: Response) -> Res<Response> {
             "rate_limited",
             "短い間に送りすぎました。少し待ってからもう一度試してください",
         ),
-        400 => CmdError::new("twitch", format!("Twitch に受け付けられませんでした（{msg}）")),
+        400 => CmdError::new(
+            "twitch",
+            format!("Twitch に受け付けられませんでした（{msg}）"),
+        ),
         s if s >= 500 => CmdError::new("twitch", format!("Twitch 側でエラーが起きました（{s}）")),
-        s => CmdError::new("twitch", format!("Twitch でエラーが起きました（{s}: {msg}）")),
+        s => CmdError::new(
+            "twitch",
+            format!("Twitch でエラーが起きました（{s}: {msg}）"),
+        ),
     })
 }

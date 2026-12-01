@@ -30,23 +30,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER,
     WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::w;
 
-use crate::core::model::{Category, ChannelInfo, Preset, Settings, UserView, new_id, now_ms, now_secs};
+use crate::core::model::{
+    Category, ChannelInfo, Preset, Settings, UserView, new_id, now_ms, now_secs,
+};
 use crate::core::store::{self, Store};
 use crate::core::{announce, backup, text};
 use crate::net::http;
 use crate::net::image::{self, Image};
-use crate::twitch::{CmdError, DeviceStart, PollOutcome, Res, Twitch};
+use crate::twitch::{DeviceStart, PollOutcome, Res, Twitch};
 use crate::ui::edit::{self, Edits, KEY_COMMA};
 use crate::ui::gfx::Rect;
 use crate::ui::sheets::{Confirm, Editor, Search, Sheet, SheetKind};
 use crate::ui::surface::{Pointer, Surface};
 use crate::ui::theme::Theme;
 use crate::ui::{self, Field, Hit, view};
+use crate::win;
 use crate::win::menu::{Align, Menu};
 use crate::win::tray::{self, Tray, TrayEvent};
-use crate::win;
 
 pub const WM_APP_RUN: u32 = WM_APP + 2;
 pub const WM_APP_REPAINT: u32 = WM_APP + 3;
@@ -67,6 +69,8 @@ const TIMER_LATER: usize = 1000;
 
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 type Job = Box<dyn FnOnce(&mut App) + Send>;
+/// later() で待たせる処理（UI スレッドの中だけで使うので Send は要らない）。
+type LaterJob = Box<dyn FnOnce(&mut App)>;
 static QUEUE: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 
 thread_local! {
@@ -137,9 +141,7 @@ pub fn uninstall() -> Option<App> {
 
 /// 裏のスレッドで動かす（通信）。
 pub fn spawn(f: impl FnOnce() + Send + 'static) {
-    let _ = std::thread::Builder::new()
-        .stack_size(512 * 1024)
-        .spawn(f);
+    let _ = std::thread::Builder::new().stack_size(512 * 1024).spawn(f);
 }
 
 enum Outcome {
@@ -264,7 +266,7 @@ pub struct App {
     /// 最後に押した所（メニューを出す位置に使う）。
     pressed_rect: Rect,
     visible: bool,
-    later_jobs: HashMap<usize, Box<dyn FnOnce(&mut App)>>,
+    later_jobs: HashMap<usize, LaterJob>,
     next_later: usize,
 }
 
@@ -653,13 +655,12 @@ impl App {
                     });
                 }
                 Some(Some(bytes)) if !bytes.is_empty() && !self.images.contains_key(&key) => {
-                    let decoded = if key.starts_with("art:") {
-                        let small = format!("arts:{}", &key[4..]);
-                        image::decode(bytes, 144, 192).map(|big| {
+                    let decoded = if let Some(rest) = key.strip_prefix("art:") {
+                        let small = format!("arts:{rest}");
+                        image::decode(bytes, 144, 192).inspect(|_| {
                             if let Some(s) = image::decode(bytes, 48, 64) {
                                 self.images.insert(small, s);
                             }
-                            big
                         })
                     } else {
                         image::decode(bytes, 72, 72)
@@ -985,7 +986,11 @@ impl App {
         let channel = match ch {
             Some(Ok(ch)) => ch,
             _ => ChannelInfo {
-                login: self.user.as_ref().map(|u| u.login.clone()).unwrap_or_default(),
+                login: self
+                    .user
+                    .as_ref()
+                    .map(|u| u.login.clone())
+                    .unwrap_or_default(),
                 name: self
                     .user
                     .as_ref()
@@ -1077,10 +1082,14 @@ impl App {
         let i = id.clone();
         m.add("複製", move |app| app.duplicate(&i));
         let i = id.clone();
-        m.add("このプリセットを書き出す", move |app| app.export(Some(vec![i])));
+        m.add("このプリセットを書き出す", move |app| {
+            app.export(Some(vec![i]))
+        });
         m.separator();
         let i = id.clone();
-        m.add_item("上へ移動", false, index > 0, move |app| app.move_by(&i, -1));
+        m.add_item("上へ移動", false, index > 0, move |app| {
+            app.move_by(&i, -1)
+        });
         let i = id.clone();
         m.add_item("下へ移動", false, index + 1 < n, move |app| {
             app.move_by(&i, 1)
@@ -1140,7 +1149,11 @@ impl App {
 
     /// id が無ければ「いまの配信」から、あればそのプリセットから告知文を作る。
     fn announce_text(&self, id: Option<&str>) -> Result<String, String> {
-        let login = self.user.as_ref().map(|u| u.login.clone()).unwrap_or_default();
+        let login = self
+            .user
+            .as_ref()
+            .map(|u| u.login.clone())
+            .unwrap_or_default();
         let name = self
             .user
             .as_ref()
@@ -1155,7 +1168,10 @@ impl App {
                 let n = text::has_counter(&p.title).then_some(p.count);
                 (
                     text::fill_counter(&p.title, p.count),
-                    p.category.as_ref().map(|c| c.name.clone()).unwrap_or_default(),
+                    p.category
+                        .as_ref()
+                        .map(|c| c.name.clone())
+                        .unwrap_or_default(),
                     p.tags.clone(),
                     n,
                 )
@@ -1167,7 +1183,10 @@ impl App {
                     .ok_or_else(|| "先にいまの配信情報を読み込んでください".to_string())?;
                 (
                     ch.title.clone(),
-                    ch.category.as_ref().map(|c| c.name.clone()).unwrap_or_default(),
+                    ch.category
+                        .as_ref()
+                        .map(|c| c.name.clone())
+                        .unwrap_or_default(),
                     ch.tags.clone(),
                     None,
                 )
@@ -1245,9 +1264,13 @@ impl App {
         let owner = self.hwnd;
         defer(move || {
             let pattern = format!("*.{ext}");
-            let Some(path) =
-                win::save_dialog(owner, "プリセットを書き出す", &file_name, ext, (label, &pattern))
-            else {
+            let Some(path) = win::save_dialog(
+                owner,
+                "プリセットを書き出す",
+                &file_name,
+                ext,
+                (label, &pattern),
+            ) else {
                 return;
             };
             let r = std::fs::write(&path, backup::to_json(&presets));
@@ -1365,10 +1388,7 @@ impl App {
 
     pub fn close_sheet(&mut self) {
         self.flush_template();
-        if matches!(
-            self.sheet.as_ref().map(|s| &s.kind),
-            Some(SheetKind::Login)
-        ) {
+        if matches!(self.sheet.as_ref().map(|s| &s.kind), Some(SheetKind::Login)) {
             self.cancel_login();
         }
         self.sheet = None;
@@ -1407,7 +1427,10 @@ impl App {
 
     fn submit_editor(&mut self) {
         // 打ちかけのタグがあれば先に足す
-        if self.editor().is_some_and(|ed| !ed.tag_text.trim().is_empty()) && !self.add_tags(true)
+        if self
+            .editor()
+            .is_some_and(|ed| !ed.tag_text.trim().is_empty())
+            && !self.add_tags(true)
         {
             return;
         }
@@ -1593,10 +1616,7 @@ impl App {
 
     pub fn start_login(&mut self) {
         self.cancel_login();
-        if !matches!(
-            self.sheet.as_ref().map(|s| &s.kind),
-            Some(SheetKind::Login)
-        ) {
+        if !matches!(self.sheet.as_ref().map(|s| &s.kind), Some(SheetKind::Login)) {
             self.flush_template();
             self.sheet = Some(Sheet::new(SheetKind::Login));
         }
@@ -1709,10 +1729,7 @@ impl App {
         self.login = Login::Idle;
         self.login_gen += 1;
         self.update_spin();
-        if matches!(
-            self.sheet.as_ref().map(|s| &s.kind),
-            Some(SheetKind::Login)
-        ) {
+        if matches!(self.sheet.as_ref().map(|s| &s.kind), Some(SheetKind::Login)) {
             self.sheet = None;
         }
         let name = user.display_name.clone();
@@ -1751,7 +1768,7 @@ impl App {
             return;
         };
         match event {
-            Pointer::Down(hit, rect, _) => {
+            Pointer::Down(hit, rect) => {
                 self.pressed_rect = rect;
                 match &hit {
                     Hit::EdField(f) => self.edits.focus(f),
@@ -1771,7 +1788,7 @@ impl App {
             }
             Pointer::DownOutside => self.focus_main(),
             Pointer::Click(hit) => self.on_click(hit),
-            Pointer::Drag(_, _, p) => self.drag_to(p),
+            Pointer::Drag(p) => self.drag_to(p),
             Pointer::Release(_) => self.drag_end(),
             Pointer::Wheel(_, delta) => self.on_wheel(delta),
         }
@@ -2090,7 +2107,7 @@ fn small_icon() -> HICON {
         let cy = GetSystemMetrics(SM_CYSMICON);
         LoadImageW(
             Some(instance.into()),
-            PCWSTR(1 as *const u16),
+            crate::win::int_resource(1),
             IMAGE_ICON,
             cx,
             cy,
@@ -2099,9 +2116,4 @@ fn small_icon() -> HICON {
         .map(|h| HICON(h.0))
         .unwrap_or_default()
     }
-}
-
-#[allow(dead_code)]
-fn _assert_send(e: CmdError) -> impl Send {
-    e
 }

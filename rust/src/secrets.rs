@@ -28,8 +28,10 @@ pub fn load() -> Option<Session> {
         let c = &*cred;
         let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
         let wide: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
             .collect();
         CredFree(cred as *const _);
         let text = String::from_utf16(&wide).ok()?;
@@ -59,8 +61,7 @@ pub fn save(session: &Session) -> Result<(), String> {
         UserName: PWSTR(user.as_mut_ptr()),
     };
     // SAFETY: 文字列と中身は呼び出しの間生きている
-    unsafe { CredWriteW(&cred, 0) }
-        .map_err(|e| format!("ログイン情報を保存できませんでした: {e}"))
+    unsafe { CredWriteW(&cred, 0) }.map_err(|e| format!("ログイン情報を保存できませんでした: {e}"))
 }
 
 pub fn clear() {

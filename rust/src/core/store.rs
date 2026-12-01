@@ -1,6 +1,6 @@
 //! プリセットと設定を %APPDATA%\StreamStatus\data.json に保存する
 
-use crate::core::model::{now_ms, Preset, Settings};
+use crate::core::model::{Preset, Settings, now_ms};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};

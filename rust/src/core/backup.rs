@@ -1,6 +1,6 @@
 //! プリセットの書き出しと読み込み（.tsp は1件、.tsb は全件。中身は同じ形の JSON）
 
-use crate::core::model::{now_ms, Category, Preset};
+use crate::core::model::{Category, Preset, now_ms};
 use crate::core::text;
 use serde::{Deserialize, Serialize};
 
@@ -135,7 +135,13 @@ mod tests {
         assert_eq!(p.title, "ランクマッチ #{n}");
         assert_eq!(p.count, 41);
         assert_eq!(p.tags, vec!["日本語", "FPS"]);
-        assert!(p.category.as_ref().unwrap().box_art_url.contains("{width}x{height}"));
+        assert!(
+            p.category
+                .as_ref()
+                .unwrap()
+                .box_art_url
+                .contains("{width}x{height}")
+        );
     }
 
     #[test]

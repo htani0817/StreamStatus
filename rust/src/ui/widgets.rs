@@ -1,9 +1,9 @@
 //! ボタン・入力枠・ランプなど（見た目は Tauri 版の app.css に合わせる）。
 
+use super::Hit;
 use super::gfx::{self, Align, Canvas, Para, Rect, TextStyle, mono, ts};
 use super::surface::Ui;
 use super::theme::{Color, Theme, with_alpha};
-use super::Hit;
 
 pub const R_TAG: f32 = 6.0;
 pub const R_UI: f32 = 8.0;
@@ -89,10 +89,6 @@ impl<'a> Btn<'a> {
         self
     }
 
-    pub fn height(&self) -> f32 {
-        if self.small { 32.0 } else { 36.0 }
-    }
-
     fn style(&self) -> TextStyle {
         if self.small {
             ts(13.0, 500)
@@ -166,7 +162,8 @@ impl P<'_> {
             self.c
                 .circle(center, radius + 3.0, with_alpha(self.t.lamp, 0.18 * alpha));
         }
-        self.c.circle(center, radius, with_alpha(self.t.lamp, alpha));
+        self.c
+            .circle(center, radius, with_alpha(self.t.lamp, alpha));
     }
 
     /// 回数チップ（単独で描くとき）。
@@ -175,8 +172,7 @@ impl P<'_> {
             self.c.fill_round(r, 4.0, self.t.raised);
             self.c.stroke_round(r, 4.0, self.t.hair, 1.0);
         }
-        self.c
-            .text(r, text, mono(size * 0.9), color, Align::Center);
+        self.c.text(r, text, mono(size * 0.9), color, Align::Center);
     }
 
     /// 回る印（通信中のボタン）。
@@ -205,7 +201,11 @@ impl P<'_> {
                 t.text,
                 Some(if hover { t.hair_strong } else { t.hair }),
             ),
-            Kind::Quiet => (hover.then_some(t.raised), if hover { t.text } else { t.text2 }, None),
+            Kind::Quiet => (
+                hover.then_some(t.raised),
+                if hover { t.text } else { t.text2 },
+                None,
+            ),
             Kind::Danger => (
                 Some(if hover {
                     super::theme::over(super::theme::rgba(0xFFFFFF, 0.08), t.danger)
@@ -374,7 +374,12 @@ impl P<'_> {
                 break;
             }
             self.text(Rect::new(x, y, hash_w, 20.0), "#", SMALL, t.text3);
-            self.text(Rect::new(x + hash_w, y, w - hash_w + 1.0, 20.0), tag, SMALL, t.text2);
+            self.text(
+                Rect::new(x + hash_w, y, w - hash_w + 1.0, 20.0),
+                tag,
+                SMALL,
+                t.text2,
+            );
             x += w + 8.0;
         }
         if tags.is_empty() { 0.0 } else { y - r.y + 20.0 }

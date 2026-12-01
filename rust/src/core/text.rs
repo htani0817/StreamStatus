@@ -45,7 +45,10 @@ pub fn normalize_tag(raw: &str) -> Result<String, String> {
     }
     // Twitch は「・」などの全角記号を受け付けるので、断るのは空白と半角記号だけにする。
     // それ以外の細かい判定は Twitch 側に任せる
-    if tag.chars().any(|c| c.is_whitespace() || c.is_ascii_punctuation()) {
+    if tag
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_ascii_punctuation())
+    {
         return Err(format!("タグに空白や半角記号は使えません: {tag}"));
     }
     Ok(tag.to_string())
@@ -149,11 +152,17 @@ pub fn split_counter(title: &str) -> Vec<Part<'_>> {
 
 /// 入力されたタグの前後の空白と先頭の # を外す（画面での入力補助）
 pub fn clean_tag(raw: &str) -> String {
-    raw.trim().trim_start_matches(['#', '＃']).trim().to_string()
+    raw.trim()
+        .trim_start_matches(['#', '＃'])
+        .trim()
+        .to_string()
 }
 
 /// プリセットが、いま Twitch に出ている内容と同じか
-pub fn matches_channel(p: &crate::core::model::Preset, ch: &crate::core::model::ChannelInfo) -> bool {
+pub fn matches_channel(
+    p: &crate::core::model::Preset,
+    ch: &crate::core::model::ChannelInfo,
+) -> bool {
     if fill_counter(p.title.trim(), p.count) != ch.title {
         return false;
     }
@@ -173,11 +182,18 @@ pub fn matches_channel(p: &crate::core::model::Preset, ch: &crate::core::model::
 pub fn safe_file_name(s: &str) -> String {
     let cleaned: String = s
         .chars()
-        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && (*c as u32) >= 0x20)
+        .filter(|c| {
+            !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                && (*c as u32) >= 0x20
+        })
         .collect();
     let joined = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = joined.chars().take(40).collect();
-    if name.is_empty() { "preset".into() } else { name }
+    if name.is_empty() {
+        "preset".into()
+    } else {
+        name
+    }
 }
 
 /// 箱絵のテンプレートから、大きさを入れた URL を作る
@@ -198,7 +214,12 @@ mod tests {
     fn 回数の位置で分ける() {
         assert_eq!(
             split_counter("a {n} b ｛ｎ｝"),
-            vec![Part::Text("a "), Part::Count, Part::Text(" b "), Part::Count]
+            vec![
+                Part::Text("a "),
+                Part::Count,
+                Part::Text(" b "),
+                Part::Count
+            ]
         );
         assert_eq!(split_counter("なし"), vec![Part::Text("なし")]);
     }
@@ -218,7 +239,10 @@ mod tests {
     #[test]
     fn 配信回数を置き換える() {
         assert_eq!(fill_counter("ランクマッチ #{n}", 3), "ランクマッチ #3");
-        assert_eq!(fill_counter("全角 #｛ｎ｝ と #{ｎ} と #｛n｝", 12), "全角 #12 と #12 と #12");
+        assert_eq!(
+            fill_counter("全角 #｛ｎ｝ と #{ｎ} と #｛n｝", 12),
+            "全角 #12 と #12 と #12"
+        );
         assert_eq!(fill_counter("回数なし", 5), "回数なし");
         assert!(has_counter("a {n}"));
         assert!(has_counter("a ｛ｎ｝"));
@@ -241,11 +265,17 @@ mod tests {
         assert!(normalize_tag("a-b").is_err());
         assert!(normalize_tag("全角　空白").is_err());
         // 実際の Twitch のタグにあったもの
-        assert_eq!(normalize_tag("フォロー・コメント大歓迎").unwrap(), "フォロー・コメント大歓迎");
+        assert_eq!(
+            normalize_tag("フォロー・コメント大歓迎").unwrap(),
+            "フォロー・コメント大歓迎"
+        );
         assert!(normalize_tag("VALORANＴ").is_ok());
         assert!(normalize_tag(&"a".repeat(26)).is_err());
         assert!(normalize_tag(&"a".repeat(25)).is_ok());
-        let tags: Vec<String> = ["FPS", "fps", "雑談"].iter().map(|s| s.to_string()).collect();
+        let tags: Vec<String> = ["FPS", "fps", "雑談"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(normalize_tags(&tags).unwrap(), vec!["FPS", "雑談"]);
         let many: Vec<String> = (0..11).map(|i| format!("tag{i}")).collect();
         assert!(normalize_tags(&many).is_err());

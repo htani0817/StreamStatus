@@ -16,11 +16,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_NUMBER,
-    ES_WANTRETURN, GetParent, GetWindowTextLengthW, GetWindowTextW, HMENU, PostMessageW,
-    SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOZORDER, SendMessageW,
-    SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE,
-    GWL_STYLE, GetWindowLongPtrW, WM_CHAR, WM_KEYDOWN, WM_PASTE, WM_SETFONT, WS_CHILD,
-    WS_TABSTOP,
+    ES_WANTRETURN, GWL_STYLE, GetParent, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
+    HMENU, PostMessageW, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOZORDER,
+    SendMessageW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE, WM_CHAR, WM_KEYDOWN,
+    WM_PASTE, WM_SETFONT, WS_CHILD, WS_TABSTOP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -103,12 +102,7 @@ fn send(hwnd: HWND, key: usize, id: usize) {
     // SAFETY: 親は生きている（入力欄は親より先に消える）
     unsafe {
         if let Ok(parent) = GetParent(hwnd) {
-            let _ = PostMessageW(
-                Some(parent),
-                WM_EDIT_KEY,
-                WPARAM(key),
-                LPARAM(id as isize),
-            );
+            let _ = PostMessageW(Some(parent), WM_EDIT_KEY, WPARAM(key), LPARAM(id as isize));
         }
     }
 }
@@ -149,17 +143,17 @@ unsafe extern "system" fn subclass(
         // Tab・Esc（と親へ送った Enter）の「ポン」という音を鳴らさない
         WM_CHAR if wparam.0 == 0x09 || wparam.0 == 0x1B => LRESULT(0),
         WM_CHAR if wparam.0 == 0x0D && flags & SEND_ENTER != 0 => LRESULT(0),
-        WM_CHAR
-            if flags & SEND_COMMA != 0
-                && matches!(wparam.0 as u32, 0x2C | 0x3001 | 0xFF0C) =>
-        {
+        WM_CHAR if flags & SEND_COMMA != 0 && matches!(wparam.0 as u32, 0x2C | 0x3001 | 0xFF0C) => {
             send(hwnd, KEY_COMMA, id);
             LRESULT(0)
         }
         // 複数行の入力欄は改行が CRLF でないと 1 行につながるので、貼り付ける文の改行を直す
         WM_PASTE if is_multiline(hwnd) => {
             if let Some(text) = crate::win::get_clipboard(hwnd) {
-                let fixed = text.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
+                let fixed = text
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .replace('\n', "\r\n");
                 let wide = crate::win::to_wide(&fixed);
                 // SAFETY: 文字列は呼び出しの間生きている。wParam = 1 で元に戻せる
                 unsafe {
@@ -427,11 +421,6 @@ impl<K: Clone + PartialEq> Edits<K> {
         });
     }
 
-    pub fn clear(&mut self) {
-        self.begin();
-        self.end();
-    }
-
     pub fn key(&self, id: u16) -> Option<K> {
         self.items
             .iter()
@@ -446,15 +435,6 @@ impl<K: Clone + PartialEq> Edits<K> {
     /// 入力欄の文字（複数行の改行は LF にそろえる）。無ければ None。
     pub fn text(&self, key: &K) -> Option<String> {
         self.hwnd(key).map(|h| text(h).replace("\r\n", "\n"))
-    }
-
-    pub fn focused_key(&self) -> Option<K> {
-        // SAFETY: 値を返すだけ
-        let focus = unsafe { GetFocus() };
-        self.items
-            .iter()
-            .find(|i| i.hwnd == focus)
-            .map(|i| i.key.clone())
     }
 
     pub fn is_focused(&self, key: &K) -> bool {
@@ -492,7 +472,12 @@ impl<K: Clone + PartialEq> Edits<K> {
         // SAFETY: 自分で作った入力欄
         unsafe {
             let _ = SetFocus(Some(order[next].hwnd));
-            SendMessageW(order[next].hwnd, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+            SendMessageW(
+                order[next].hwnd,
+                EM_SETSEL,
+                Some(WPARAM(0)),
+                Some(LPARAM(-1)),
+            );
         }
     }
 
@@ -503,7 +488,12 @@ impl<K: Clone + PartialEq> Edits<K> {
             // SAFETY: 自分で作った入力欄
             unsafe {
                 let _ = SetWindowTextW(hwnd, &HSTRING::from(text));
-                SendMessageW(hwnd, EM_SETSEL, Some(WPARAM(usize::MAX >> 1)), Some(LPARAM(-1)));
+                SendMessageW(
+                    hwnd,
+                    EM_SETSEL,
+                    Some(WPARAM(usize::MAX >> 1)),
+                    Some(LPARAM(-1)),
+                );
             }
         }
     }

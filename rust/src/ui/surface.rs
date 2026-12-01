@@ -89,20 +89,15 @@ impl<H: Clone + PartialEq> Ui<H> {
     pub fn is_pressed(&self, hit: &H) -> bool {
         self.pressed.as_ref() == Some(hit) && self.hover.as_ref() == Some(hit)
     }
-
-    /// 掴んでいる、または押している（スライダーのつまみを小さくする）。
-    pub fn is_active(&self, hit: &H) -> bool {
-        self.drag.as_ref().is_some_and(|(h, _)| h == hit) || self.is_pressed(hit)
-    }
 }
 
 pub enum Pointer<H> {
     /// 押して、同じ所で離した。
     Click(H),
-    /// 押した瞬間（スライダーはここから動かす）。
-    Down(H, Rect, (f32, f32)),
-    /// 掴んだまま動かした。
-    Drag(H, Rect, (f32, f32)),
+    /// 押した瞬間。押したものの範囲も渡す（メニューを出す位置・ドラッグの始まり）。
+    Down(H, Rect),
+    /// 掴んだまま動かした。マウスの位置を渡す。
+    Drag((f32, f32)),
     /// 掴んでいたものを離した。
     Release(H),
     /// 何も無い所を押した（入力欄からフォーカスを外すのに使う）。
@@ -252,8 +247,8 @@ impl<H: Clone + PartialEq> Surface<H> {
                     let _ = unsafe { TrackMouseEvent(&mut tme) };
                     self.tracking = true;
                 }
-                if let Some((hit, rect)) = self.ui.drag.clone() {
-                    return Some(Pointer::Drag(hit, rect, p));
+                if self.ui.drag.is_some() {
+                    return Some(Pointer::Drag(p));
                 }
                 let hover = self.ui.hit_at(p).map(|(h, _)| h);
                 if hover != self.ui.hover {
@@ -280,7 +275,7 @@ impl<H: Clone + PartialEq> Surface<H> {
                         self.ui.hover = Some(hit.clone());
                         self.ui.pressed = Some(hit.clone());
                         self.invalidate();
-                        Some(Pointer::Down(hit, rect, p))
+                        Some(Pointer::Down(hit, rect))
                     }
                     None => Some(Pointer::DownOutside),
                 }
