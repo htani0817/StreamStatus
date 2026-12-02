@@ -12,8 +12,6 @@ tags:
 
 Twitch の配信タイトル・カテゴリ・タグをプリセットとして登録しておき、配信前に1回押すだけで切り替える Windows アプリです。タイトルに `{n}` を入れておけば、配信回数も自動で入ります。
 
-![いまの配信をプリセットに保存し、新しいプリセットを作って「加算して適用」で Twitch に反映する様子](docs/demo.gif)
-
 2.0.0 から Rust で作り直し、WebView2 を使わなくなりました。常駐中のメモリは約 88 MB から約 9 MB に、exe は 4.19 MB から 0.51 MB に減っています（測り方と詳しい値は [rust/BENCHMARK.md](rust/BENCHMARK.md)）。
 
 [English summary](#english)
