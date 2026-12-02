@@ -7,8 +7,6 @@ tags:
   - プロジェクト/開発中
 related:
   - "[[stream-status/README|StreamStatus for Twitch]]"
-  - "[[sound-deck/rust/BENCHMARK|SoundDeck Rust 版 メモリ比較]]"
-  - "[[bright-deck/rust/BENCHMARK|LuxDeck Rust 版 メモリ比較]]"
 ---
 
 # StreamStatus Rust 版 メモリ比較
